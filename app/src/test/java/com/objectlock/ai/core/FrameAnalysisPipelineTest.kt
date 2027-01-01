@@ -3,6 +3,8 @@ package com.objectlock.ai.core
 import java.util.ArrayDeque
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -190,6 +192,50 @@ class FrameAnalysisPipelineTest {
         executor.runNext()
 
         assertEquals(2, calls)
+        assertEquals(1, first.closeCount)
+        assertEquals(1, second.closeCount)
+    }
+
+    @Test
+    fun concurrentSubmissionsAcceptOnlyOneFrameAndCloseTheOther() {
+        val taskCount = AtomicInteger(0)
+        val queuedTask = AtomicReference<Runnable?>(null)
+        val executor = Executor { task ->
+            taskCount.incrementAndGet()
+            queuedTask.set(task)
+        }
+        var analyzed = 0
+        val pipeline = FrameAnalysisPipeline<TestFrame>(
+            executor = executor,
+            analyzer = { analyzed += 1 }
+        )
+        val first = TestFrame()
+        val second = TestFrame()
+        pipeline.setEnabled(true)
+
+        val start = java.util.concurrent.CountDownLatch(1)
+        val ready = java.util.concurrent.CountDownLatch(2)
+        val threadA = Thread {
+            ready.countDown()
+            start.await()
+            pipeline.submit(first)
+        }
+        val threadB = Thread {
+            ready.countDown()
+            start.await()
+            pipeline.submit(second)
+        }
+        threadA.start()
+        threadB.start()
+        ready.await()
+        start.countDown()
+        threadA.join()
+        threadB.join()
+
+        assertEquals(1, taskCount.get())
+        assertEquals(1, first.closeCount + second.closeCount)
+        queuedTask.get()!!.run()
+        assertEquals(1, analyzed)
         assertEquals(1, first.closeCount)
         assertEquals(1, second.closeCount)
     }
