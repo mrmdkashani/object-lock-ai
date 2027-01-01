@@ -126,7 +126,10 @@ class FrameAnalysisPipelineTest {
     fun closingPipelinePreventsQueuedInferenceAndClosesFrame() {
         val executor = QueuedExecutor()
         var analyzed = false
-        val pipeline = FrameAnalysisPipeline<TestFrame>(executor) { analyzed = true }
+        val pipeline = FrameAnalysisPipeline<TestFrame>(
+            executor = executor,
+            analyzer = { analyzed = true }
+        )
         val frame = TestFrame()
         pipeline.setEnabled(true)
 
