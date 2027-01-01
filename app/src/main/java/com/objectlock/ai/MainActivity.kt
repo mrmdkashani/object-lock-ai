@@ -2,7 +2,10 @@ package com.objectlock.ai
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.widget.Toast
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,6 +32,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,7 +49,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.objectlock.ai.gallery.LocalMediaRepository
+import com.objectlock.ai.gallery.MediaKind
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -57,6 +65,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun CameraHome() {
     val context = LocalContext.current
+    val showGallery = remember { mutableStateOf(false) }
     val granted = remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -76,9 +85,22 @@ private fun CameraHome() {
             modifier = Modifier.fillMaxSize().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("OBJECT LOCK AI", style = MaterialTheme.typography.titleLarge)
-            Text("Live camera foundation", style = MaterialTheme.typography.bodyMedium)
-            if (granted.value) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("OBJECT LOCK AI", style = MaterialTheme.typography.titleLarge)
+                    Text("Smart camera", style = MaterialTheme.typography.bodyMedium)
+                }
+                Button(onClick = { showGallery.value = !showGallery.value }) {
+                    Text(if (showGallery.value) "Camera" else "Gallery")
+                }
+            }
+            if (showGallery.value) {
+                MediaGallery(onBack = { showGallery.value = false })
+            } else if (granted.value) {
                 CameraPreview(modifier = Modifier.fillMaxWidth().weight(1f))
             } else {
                 Box(
@@ -90,6 +112,73 @@ private fun CameraHome() {
                         Text("Camera permission is required to show preview.")
                         Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }) {
                             Text("Grant camera access")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaGallery(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val repository = remember {
+        LocalMediaRepository(File(context.filesDir, "captures"))
+    }
+    val media = remember { mutableStateOf(repository.list()) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Local captures", style = MaterialTheme.typography.titleMedium)
+            Button(onClick = onBack) { Text("Back") }
+        }
+        if (media.value.isEmpty()) {
+            Text("No photos or videos saved yet.")
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(media.value, key = { it.file.absolutePath }) { item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.file.name, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "${item.kind} · ${item.sizeBytes} bytes",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Button(onClick = {
+                            try {
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    item.file
+                                )
+                                val mime = if (item.kind == MediaKind.PHOTO) "image/*" else "video/*"
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, mime)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(intent)
+                            } catch (error: ActivityNotFoundException) {
+                                Toast.makeText(context, "No app can open this media.", Toast.LENGTH_SHORT).show()
+                            } catch (error: IllegalArgumentException) {
+                                Toast.makeText(context, "Media file is unavailable.", Toast.LENGTH_SHORT).show()
+                            }
+                        }) {
+                            Text("Open")
+                        }
+                        Button(onClick = {
+                            if (repository.delete(item)) media.value = repository.list()
+                        }) {
+                            Text("Delete")
                         }
                     }
                 }
