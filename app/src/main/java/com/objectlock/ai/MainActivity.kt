@@ -208,7 +208,7 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
     val detectedBoxes = remember { mutableStateOf<List<TrackedObjectBox>>(emptyList()) }
     val selectedTrackingId = remember { mutableStateOf<Int?>(null) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-    val objectDetector = remember { LiveObjectAnalyzer.createStreamDetector() }
+    val liveAnalyzerState = remember { mutableStateOf<LiveObjectAnalyzer?>(null) }
     val analysisState = remember { mutableStateOf<ImageAnalysis?>(null) }
     val cameraError = remember { mutableStateOf<String?>(null) }
     val captureMessage = remember { mutableStateOf<String?>(null) }
@@ -253,7 +253,7 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                         .build()
                     val liveAnalyzer = LiveObjectAnalyzer(
                         previewView = previewView,
-                        detector = objectDetector,
+                        detector = LiveObjectAnalyzer.createStreamDetector(),
                         callbackExecutor = ContextCompat.getMainExecutor(context),
                         onObjectsDetected = { boxes ->
                             detectedBoxes.value = boxes
@@ -267,43 +267,67 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                             cameraError.value = error.message ?: "Object analysis failed."
                         }
                     )
+                    liveAnalyzerState.value = liveAnalyzer
                     imageAnalysis.setAnalyzer(analysisExecutor, liveAnalyzer)
                     analysisState.value = imageAnalysis
                     imageCaptureState.value = imageCapture
                     videoCaptureState.value = videoCapture
                     provider?.unbindAll()
 
-                    previewView.post {
-                        if (disposed) return@post
-                        val viewPort = previewView.viewPort
-                        if (viewPort == null) {
-                            cameraError.value = "Camera preview is not ready."
-                            imageAnalysis.clearAnalyzer()
-                            return@post
-                        }
-                        try {
-                            val useCaseGroup = UseCaseGroup.Builder()
-                                .setViewPort(viewPort)
-                                .addUseCase(preview)
-                                .addUseCase(imageCapture)
-                                .addUseCase(videoCapture)
-                                .addUseCase(imageAnalysis)
-                                .build()
-                            provider?.bindToLifecycle(
-                                lifecycleOwner,
-                                CameraSelector.DEFAULT_BACK_CAMERA,
-                                useCaseGroup
-                            )
-                            cameraError.value = null
-                        } catch (error: Exception) {
-                            imageAnalysis.clearAnalyzer()
-                            analysisState.value = null
-                            imageCaptureState.value = null
-                            videoCaptureState.value = null
-                            cameraError.value = error.message ?: "Unable to bind camera analysis."
+                    val bindRunnable = object : Runnable {
+                        private var attempts = 0
+
+                        override fun run() {
+                            if (disposed) return
+                            val viewPort = previewView.viewPort
+                            if (viewPort == null) {
+                                if (attempts++ < 20) {
+                                    previewView.postDelayed(this, 50L)
+                                } else {
+                                    imageAnalysis.clearAnalyzer()
+                                    provider?.unbindAll()
+                                    liveAnalyzerState.value?.close()
+                                    liveAnalyzerState.value = null
+                                    analysisState.value = null
+                                    imageCaptureState.value = null
+                                    videoCaptureState.value = null
+                                    cameraError.value = "Camera preview did not become ready."
+                                }
+                                return
+                            }
+                            try {
+                                val useCaseGroup = UseCaseGroup.Builder()
+                                    .setViewPort(viewPort)
+                                    .addUseCase(preview)
+                                    .addUseCase(imageCapture)
+                                    .addUseCase(videoCapture)
+                                    .addUseCase(imageAnalysis)
+                                    .build()
+                                provider?.bindToLifecycle(
+                                    lifecycleOwner,
+                                    CameraSelector.DEFAULT_BACK_CAMERA,
+                                    useCaseGroup
+                                )
+                                cameraError.value = null
+                            } catch (error: Exception) {
+                                imageAnalysis.clearAnalyzer()
+                                provider?.unbindAll()
+                                liveAnalyzerState.value?.close()
+                                liveAnalyzerState.value = null
+                                analysisState.value = null
+                                imageCaptureState.value = null
+                                videoCaptureState.value = null
+                                cameraError.value = error.message ?: "Unable to bind camera analysis."
+                            }
                         }
                     }
+                    previewView.post(bindRunnable)
                 } catch (error: Exception) {
+                    analysisState.value?.clearAnalyzer()
+                    provider?.unbindAll()
+                    liveAnalyzerState.value?.close()
+                    liveAnalyzerState.value = null
+                    analysisState.value = null
                     imageCaptureState.value = null
                     videoCaptureState.value = null
                     cameraError.value = error.message ?: "Unable to start camera."
@@ -316,12 +340,13 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
             recordingState.value = null
             analysisState.value?.clearAnalyzer()
             analysisState.value = null
+            provider?.unbindAll()
+            liveAnalyzerState.value?.close()
+            liveAnalyzerState.value = null
             imageCaptureState.value = null
             videoCaptureState.value = null
             detectedBoxes.value = emptyList()
-            objectDetector.close()
             analysisExecutor.shutdown()
-            provider?.unbindAll()
         }
     }
 
