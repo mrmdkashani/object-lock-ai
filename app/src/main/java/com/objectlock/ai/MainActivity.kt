@@ -208,7 +208,7 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
     val captureStorage = remember { CaptureStorage(File(context.filesDir, "captures")) }
     val previewView = remember { PreviewView(context) }
     val detectedBoxes = remember { mutableStateOf<List<TrackedObjectBox>>(emptyList()) }
-    val selectedTrackingId = remember { mutableStateOf<Int?>(null) }
+    val selectedSelection = remember { mutableStateOf(TrackedObjectSelection()) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val liveAnalyzerState = remember { mutableStateOf<LiveObjectAnalyzer?>(null) }
     val analysisState = remember { mutableStateOf<ImageAnalysis?>(null) }
@@ -259,11 +259,7 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                         callbackExecutor = ContextCompat.getMainExecutor(context),
                         onObjectsDetected = { boxes ->
                             detectedBoxes.value = boxes
-                            if (selectedTrackingId.value != null &&
-                                boxes.none { it.trackingId == selectedTrackingId.value }
-                            ) {
-                                selectedTrackingId.value = null
-                            }
+                            selectedSelection.value = selectedSelection.value.update(boxes)
                         },
                         onError = { error ->
                             cameraError.value = error.message ?: "Object analysis failed."
@@ -355,18 +351,18 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
     Box(modifier = modifier) {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
         Canvas(
-            modifier = Modifier.fillMaxSize().pointerInput(detectedBoxes.value) {
+            modifier = Modifier.fillMaxSize().pointerInput(Unit) {
                 detectTapGestures { tap ->
                     val hit = detectedBoxes.value.lastOrNull {
                         it.contains(tap.x, tap.y) && it.trackingId != null
                     }
-                    selectedTrackingId.value = hit?.trackingId
+                    selectedSelection.value = selectedSelection.value.select(hit?.trackingId)
                 }
             }
         ) {
             detectedBoxes.value.forEach { box ->
                 val selected = box.trackingId != null &&
-                    box.trackingId == selectedTrackingId.value
+                    box.trackingId == selectedSelection.value.trackingId
                 drawRect(
                     color = if (selected) Color.Yellow else Color.Cyan,
                     topLeft = Offset(box.left, box.top),
