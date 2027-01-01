@@ -48,7 +48,7 @@ class FrameAnalysisPipelineTest {
     fun dropsIncomingFrameWhileAnalysisIsBusyAndClosesIt() {
         val executor = QueuedExecutor()
         val analyzed = mutableListOf<TestFrame>()
-        val pipeline = FrameAnalysisPipeline<TestFrame>(executor) { analyzed += it }
+        val pipeline = FrameAnalysisPipeline<TestFrame>(executor = executor, analyzer = { analyzed += it })
         val first = TestFrame()
         val dropped = TestFrame()
         pipeline.setEnabled(true)
@@ -109,7 +109,7 @@ class FrameAnalysisPipelineTest {
     fun disableThenReenableDoesNotRunAFrameQueuedByThePreviousGeneration() {
         val executor = QueuedExecutor()
         var analyzed = false
-        val pipeline = FrameAnalysisPipeline<TestFrame>(executor) { analyzed = true }
+        val pipeline = FrameAnalysisPipeline<TestFrame>(executor = executor, analyzer = { analyzed = true })
         val staleFrame = TestFrame()
         pipeline.setEnabled(true)
 
