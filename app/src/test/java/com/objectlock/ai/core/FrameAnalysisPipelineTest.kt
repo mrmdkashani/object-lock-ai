@@ -2,6 +2,7 @@ package com.objectlock.ai.core
 
 import java.util.ArrayDeque
 import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -140,4 +141,57 @@ class FrameAnalysisPipelineTest {
         assertFalse(analyzed)
         assertEquals(1, frame.closeCount)
     }
+
+    @Test
+    fun executorRejectionClosesFrameReportsErrorAndReleasesBusyGate() {
+        var executions = 0
+        val errors = mutableListOf<Throwable>()
+        val executor = Executor {
+            executions += 1
+            throw RejectedExecutionException("executor unavailable")
+        }
+        val pipeline = FrameAnalysisPipeline<TestFrame>(
+            executor = executor,
+            analyzer = {},
+            onError = { errors += it }
+        )
+        val first = TestFrame()
+        val second = TestFrame()
+        pipeline.setEnabled(true)
+
+        pipeline.submit(first)
+        pipeline.submit(second)
+
+        assertEquals(2, executions)
+        assertEquals(1, first.closeCount)
+        assertEquals(1, second.closeCount)
+        assertEquals(2, errors.size)
+    }
+
+    @Test
+    fun throwingErrorCallbackDoesNotPreventNextFrameFromBeingAnalyzed() {
+        val executor = QueuedExecutor()
+        var calls = 0
+        val pipeline = FrameAnalysisPipeline<TestFrame>(
+            executor = executor,
+            analyzer = {
+                calls += 1
+                if (calls == 1) error("first frame fails")
+            },
+            onError = { throw IllegalStateException("reporting failed") }
+        )
+        val first = TestFrame()
+        val second = TestFrame()
+        pipeline.setEnabled(true)
+
+        pipeline.submit(first)
+        executor.runNext()
+        pipeline.submit(second)
+        executor.runNext()
+
+        assertEquals(2, calls)
+        assertEquals(1, first.closeCount)
+        assertEquals(1, second.closeCount)
+    }
+
 }
