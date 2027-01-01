@@ -106,6 +106,23 @@ class FrameAnalysisPipelineTest {
     }
 
     @Test
+    fun disableThenReenableDoesNotRunAFrameQueuedByThePreviousGeneration() {
+        val executor = QueuedExecutor()
+        var analyzed = false
+        val pipeline = FrameAnalysisPipeline<TestFrame>(executor) { analyzed = true }
+        val staleFrame = TestFrame()
+        pipeline.setEnabled(true)
+
+        pipeline.submit(staleFrame)
+        pipeline.setEnabled(false)
+        pipeline.setEnabled(true)
+        executor.runNext()
+
+        assertFalse(analyzed)
+        assertEquals(1, staleFrame.closeCount)
+    }
+
+    @Test
     fun closingPipelinePreventsQueuedInferenceAndClosesFrame() {
         val executor = QueuedExecutor()
         var analyzed = false
