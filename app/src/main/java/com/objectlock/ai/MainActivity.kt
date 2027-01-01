@@ -1,6 +1,7 @@
 package com.objectlock.ai
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -12,11 +13,19 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -89,6 +98,7 @@ private fun CameraHome() {
     }
 }
 
+@SuppressLint("MissingPermission")
 @Composable
 private fun CameraPreview(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -97,6 +107,20 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
     val cameraError = remember { mutableStateOf<String?>(null) }
     val captureMessage = remember { mutableStateOf<String?>(null) }
     val imageCaptureState = remember { mutableStateOf<ImageCapture?>(null) }
+    val videoCaptureState = remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
+    val recordingState = remember { mutableStateOf<Recording?>(null) }
+    val audioGranted = remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val audioLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        audioGranted.value = granted
+        if (!granted) captureMessage.value = "Microphone permission denied; video audio unavailable."
+    }
 
     DisposableEffect(lifecycleOwner, previewView) {
         val future = ProcessCameraProvider.getInstance(context)
@@ -112,21 +136,31 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                     val imageCapture = ImageCapture.Builder()
                         .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                         .build()
+                    val recorder = Recorder.Builder()
+                        .setQualitySelector(QualitySelector.from(Quality.SD))
+                        .build()
+                    val videoCapture = VideoCapture.withOutput(recorder)
                     imageCaptureState.value = imageCapture
+                    videoCaptureState.value = videoCapture
                     provider?.unbindAll()
                     provider?.bindToLifecycle(
-                        lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture
+                        lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA,
+                        preview, imageCapture, videoCapture
                     )
                     cameraError.value = null
                 } catch (error: Exception) {
                     imageCaptureState.value = null
+                    videoCaptureState.value = null
                     cameraError.value = error.message ?: "Unable to start camera."
                 }
             }
         }, ContextCompat.getMainExecutor(context))
         onDispose {
             disposed = true
+            recordingState.value?.stop()
+            recordingState.value = null
             imageCaptureState.value = null
+            videoCaptureState.value = null
             provider?.unbindAll()
         }
     }
@@ -150,37 +184,82 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                     .padding(8.dp)
             )
         }
-        Button(
-            onClick = {
-                val capture = imageCaptureState.value
-                if (capture == null) {
-                    captureMessage.value = "Camera is not ready."
-                } else {
-                    val directory = File(context.filesDir, "captures")
-                    if (!directory.exists()) directory.mkdirs()
-                    val photo = File(directory, "IMG_${System.currentTimeMillis()}.jpg")
-                    val options = ImageCapture.OutputFileOptions.Builder(photo).build()
-                    capture.takePicture(
-                        options,
-                        ContextCompat.getMainExecutor(context),
-                        object : ImageCapture.OnImageSavedCallback {
-                            override fun onImageSaved(
-                                output: ImageCapture.OutputFileResults
-                            ) {
-                                captureMessage.value = "Photo saved locally."
-                            }
-
-                            override fun onError(exception: ImageCaptureException) {
-                                captureMessage.value =
-                                    exception.message ?: "Photo capture failed."
-                            }
-                        }
-                    )
-                }
-            },
-            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
+        Row(
+            modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Capture photo")
+            Button(
+                onClick = {
+                    val capture = imageCaptureState.value
+                    if (capture == null) {
+                        captureMessage.value = "Camera is not ready."
+                    } else {
+                        val directory = File(context.filesDir, "captures")
+                        if (!directory.exists()) directory.mkdirs()
+                        val photo = File(directory, "IMG_${System.currentTimeMillis()}.jpg")
+                        val options = ImageCapture.OutputFileOptions.Builder(photo).build()
+                        capture.takePicture(
+                            options,
+                            ContextCompat.getMainExecutor(context),
+                            object : ImageCapture.OnImageSavedCallback {
+                                override fun onImageSaved(
+                                    output: ImageCapture.OutputFileResults
+                                ) {
+                                    captureMessage.value = "Photo saved locally."
+                                }
+
+                                override fun onError(exception: ImageCaptureException) {
+                                    captureMessage.value =
+                                        exception.message ?: "Photo capture failed."
+                                }
+                            }
+                        )
+                    }
+                }
+            ) {
+                Text("Photo")
+            }
+            Button(
+                onClick = {
+                    val activeRecording = recordingState.value
+                    if (activeRecording != null) {
+                        activeRecording.stop()
+                    } else if (!audioGranted.value) {
+                        audioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    } else {
+                        val videoCapture = videoCaptureState.value
+                        if (videoCapture == null) {
+                            captureMessage.value = "Camera is not ready."
+                        } else {
+                            val directory = File(context.filesDir, "captures")
+                            if (!directory.exists()) directory.mkdirs()
+                            val video = File(
+                                directory, "VID_${System.currentTimeMillis()}.mp4"
+                            )
+                            val options = FileOutputOptions.Builder(video).build()
+                            recordingState.value = videoCapture.output
+                                .prepareRecording(context, options)
+                                .withAudioEnabled()
+                                .start(ContextCompat.getMainExecutor(context)) { event ->
+                                    when (event) {
+                                        is VideoRecordEvent.Start ->
+                                            captureMessage.value = "Recording video with audio."
+                                        is VideoRecordEvent.Finalize -> {
+                                            recordingState.value = null
+                                            captureMessage.value = if (event.hasError()) {
+                                                "Video recording failed: ${event.error}"
+                                            } else {
+                                                "Video saved locally."
+                                            }
+                                        }
+                                    }
+                                }
+                        }
+                    }
+                }
+            ) {
+                Text(if (recordingState.value == null) "Record" else "Stop")
+            }
         }
     }
 }
