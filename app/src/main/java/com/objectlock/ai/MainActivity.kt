@@ -12,9 +12,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Quality
@@ -24,6 +26,7 @@ import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +47,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -53,6 +61,9 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.objectlock.ai.gallery.LocalMediaRepository
 import com.objectlock.ai.gallery.MediaKind
+import com.objectlock.ai.core.LiveObjectAnalyzer
+import com.objectlock.ai.core.TrackedObjectBox
+import java.util.concurrent.Executors
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -193,6 +204,11 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val previewView = remember { PreviewView(context) }
+    val detectedBoxes = remember { mutableStateOf<List<TrackedObjectBox>>(emptyList()) }
+    val selectedTrackingId = remember { mutableStateOf<Int?>(null) }
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    val objectDetector = remember { LiveObjectAnalyzer.createStreamDetector() }
+    val analysisState = remember { mutableStateOf<ImageAnalysis?>(null) }
     val cameraError = remember { mutableStateOf<String?>(null) }
     val captureMessage = remember { mutableStateOf<String?>(null) }
     val imageCaptureState = remember { mutableStateOf<ImageCapture?>(null) }
@@ -231,14 +247,61 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                         .setQualitySelector(QualitySelector.from(Quality.SD))
                         .build()
                     val videoCapture = VideoCapture.withOutput(recorder)
+                    val imageAnalysis = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .build()
+                    val liveAnalyzer = LiveObjectAnalyzer(
+                        previewView = previewView,
+                        detector = objectDetector,
+                        callbackExecutor = ContextCompat.getMainExecutor(context),
+                        onObjectsDetected = { boxes ->
+                            detectedBoxes.value = boxes
+                            if (selectedTrackingId.value != null &&
+                                boxes.none { it.trackingId == selectedTrackingId.value }
+                            ) {
+                                selectedTrackingId.value = null
+                            }
+                        },
+                        onError = { error ->
+                            cameraError.value = error.message ?: "Object analysis failed."
+                        }
+                    )
+                    imageAnalysis.setAnalyzer(analysisExecutor, liveAnalyzer)
+                    analysisState.value = imageAnalysis
                     imageCaptureState.value = imageCapture
                     videoCaptureState.value = videoCapture
                     provider?.unbindAll()
-                    provider?.bindToLifecycle(
-                        lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA,
-                        preview, imageCapture, videoCapture
-                    )
-                    cameraError.value = null
+
+                    previewView.post {
+                        if (disposed) return@post
+                        val viewPort = previewView.viewPort
+                        if (viewPort == null) {
+                            cameraError.value = "Camera preview is not ready."
+                            imageAnalysis.clearAnalyzer()
+                            return@post
+                        }
+                        try {
+                            val useCaseGroup = UseCaseGroup.Builder()
+                                .setViewPort(viewPort)
+                                .addUseCase(preview)
+                                .addUseCase(imageCapture)
+                                .addUseCase(videoCapture)
+                                .addUseCase(imageAnalysis)
+                                .build()
+                            provider?.bindToLifecycle(
+                                lifecycleOwner,
+                                CameraSelector.DEFAULT_BACK_CAMERA,
+                                useCaseGroup
+                            )
+                            cameraError.value = null
+                        } catch (error: Exception) {
+                            imageAnalysis.clearAnalyzer()
+                            analysisState.value = null
+                            imageCaptureState.value = null
+                            videoCaptureState.value = null
+                            cameraError.value = error.message ?: "Unable to bind camera analysis."
+                        }
+                    }
                 } catch (error: Exception) {
                     imageCaptureState.value = null
                     videoCaptureState.value = null
@@ -250,14 +313,40 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
             disposed = true
             recordingState.value?.stop()
             recordingState.value = null
+            analysisState.value?.clearAnalyzer()
+            analysisState.value = null
             imageCaptureState.value = null
             videoCaptureState.value = null
+            detectedBoxes.value = emptyList()
+            objectDetector.close()
+            analysisExecutor.shutdown()
             provider?.unbindAll()
         }
     }
 
     Box(modifier = modifier) {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+        Canvas(
+            modifier = Modifier.fillMaxSize().pointerInput(detectedBoxes.value) {
+                androidx.compose.foundation.gestures.detectTapGestures { tap ->
+                    val hit = detectedBoxes.value.lastOrNull {
+                        it.contains(tap.x, tap.y) && it.trackingId != null
+                    }
+                    selectedTrackingId.value = hit?.trackingId
+                }
+            }
+        ) {
+            detectedBoxes.value.forEach { box ->
+                val selected = box.trackingId != null &&
+                    box.trackingId == selectedTrackingId.value
+                drawRect(
+                    color = if (selected) Color.Yellow else Color.Cyan,
+                    topLeft = Offset(box.left, box.top),
+                    size = Size(box.right - box.left, box.bottom - box.top),
+                    style = Stroke(width = if (selected) 4.dp.toPx() else 2.dp.toPx())
+                )
+            }
+        }
         cameraError.value?.let { message ->
             Text(
                 text = message,
