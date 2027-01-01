@@ -22,10 +22,10 @@ class EngineSwitchboard(
     @Synchronized
     fun isEnabled(engine: AnalysisEngine): Boolean = engine in enabled
 
+    @Synchronized
     fun dispatch(frameToken: String) {
-        val activeHandlers = synchronized(this) {
-            enabled.mapNotNull { engine -> handlers[engine] }
+        enabled.forEach { engine ->
+            handlers[engine]?.invoke(frameToken)
         }
-        activeHandlers.forEach { handler -> handler(frameToken) }
     }
 }
