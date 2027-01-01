@@ -239,18 +239,19 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                                 directory, "VID_${System.currentTimeMillis()}.mp4"
                             )
                             val options = FileOutputOptions.Builder(video).build()
-                            val pending = videoCapture.output.prepareRecording(context, options)
-                            val prepared = if (audioGranted.value) {
-                                pending.withAudioEnabled()
-                            } else {
-                                pending
-                            }
-                            recordingState.value = prepared.start(
-                                ContextCompat.getMainExecutor(context)
-                            ) { event ->
+                            try {
+                                val pending = videoCapture.output.prepareRecording(context, options)
+                                val prepared = if (audioGranted.value) {
+                                    pending.withAudioEnabled()
+                                } else {
+                                    pending
+                                }
+                                recordingState.value = prepared.start(
+                                    ContextCompat.getMainExecutor(context)
+                                ) { event ->
                                     when (event) {
                                         is VideoRecordEvent.Start ->
-                                            captureMessage.value = "Recording video with audio."
+                                            captureMessage.value = "Recording video."
                                         is VideoRecordEvent.Finalize -> {
                                             recordingState.value = null
                                             captureMessage.value = if (event.hasError()) {
@@ -262,6 +263,10 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                                         else -> Unit
                                     }
                                 }
+                            } catch (error: Exception) {
+                                recordingState.value = null
+                                captureMessage.value = error.message ?: "Unable to start recording."
+                            }
                         }
                     }
                 }
