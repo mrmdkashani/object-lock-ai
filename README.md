@@ -1,11 +1,12 @@
 # Object Lock AI
 
-Android-first smart camera foundation. The current branch contains an initial CameraX preview, an isolated analysis-engine switchboard, and an automated Android verification workflow.
+Android-first smart camera foundation. The current branch contains a CameraX preview and local media capture foundation, an isolated analysis-engine switchboard, and an automated Android verification workflow.
 
 ## Current implementation
 - Kotlin + Jetpack Compose application shell.
-- CameraX lifecycle-bound live preview.
-- Camera permission request and initialization error state.
+- CameraX lifecycle-bound live preview, photo capture, and video recording.
+- Photo/video files are saved in app-private storage; microphone permission is requested only when recording video.
+- Video can be recorded silently if microphone permission is declined.
 - Independent analysis switchboard foundation for object and hand analysis.
 - Unit tests for engine isolation.
 - GitHub Actions workflow for unit tests and debug APK assembly.
