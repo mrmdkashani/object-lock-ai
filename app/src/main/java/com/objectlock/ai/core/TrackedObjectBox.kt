@@ -13,8 +13,11 @@ data class TrackedObjectBox(
     val bottom: Float
 ) {
     init {
-        require(left <= right) { "left must not exceed right" }
-        require(top <= bottom) { "top must not exceed bottom" }
+        require(left.isFinite() && top.isFinite() && right.isFinite() && bottom.isFinite()) {
+            "object bounds must contain only finite coordinates"
+        }
+        require(left < right) { "left must be less than right" }
+        require(top < bottom) { "top must be less than bottom" }
     }
 
     fun contains(x: Float, y: Float): Boolean =

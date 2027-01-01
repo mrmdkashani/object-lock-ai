@@ -109,16 +109,25 @@ class LiveObjectAnalyzer(
             task.addOnSuccessListener(DIRECT_EXECUTOR) { detectedObjects ->
                 try {
                     val coordinateTransform = CoordinateTransform(sourceTransform, targetTransform)
-                    val boxes = detectedObjects.map { detected ->
+                    val boxes = detectedObjects.mapNotNull { detected ->
                         val bounds = android.graphics.RectF(detected.boundingBox)
                         coordinateTransform.mapRect(bounds)
-                        TrackedObjectBox(
-                            trackingId = detected.trackingId,
-                            left = bounds.left,
-                            top = bounds.top,
-                            right = bounds.right,
-                            bottom = bounds.bottom
+                        val coordinates = listOf(
+                            bounds.left, bounds.top, bounds.right, bounds.bottom
                         )
+                        if (coordinates.any { !it.isFinite() } ||
+                            bounds.left >= bounds.right || bounds.top >= bounds.bottom
+                        ) {
+                            null
+                        } else {
+                            TrackedObjectBox(
+                                trackingId = detected.trackingId,
+                                left = bounds.left,
+                                top = bounds.top,
+                                right = bounds.right,
+                                bottom = bounds.bottom
+                            )
+                        }
                     }
                     dispatchObjects(boxes)
                 } catch (error: Exception) {
