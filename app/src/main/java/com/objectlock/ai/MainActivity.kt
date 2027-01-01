@@ -65,6 +65,7 @@ import com.objectlock.ai.gallery.LocalMediaRepository
 import com.objectlock.ai.gallery.MediaKind
 import com.objectlock.ai.core.LiveObjectAnalyzer
 import com.objectlock.ai.core.TrackedObjectBox
+import com.objectlock.ai.core.TrackedObjectSelection
 import java.util.concurrent.Executors
 import java.io.File
 
