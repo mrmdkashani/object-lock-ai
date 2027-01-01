@@ -1,5 +1,6 @@
 package com.objectlock.ai.core
 
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,4 +22,24 @@ class TrackedObjectBoxTest {
         assertFalse(box.contains(9.9f, 40f))
         assertFalse(box.contains(30f, 80.1f))
     }
+    @Test
+    fun rejectsNonFiniteCoordinates() {
+        assertThrows(IllegalArgumentException::class.java) {
+            TrackedObjectBox(1, Float.NaN, 0f, 10f, 10f)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            TrackedObjectBox(1, 0f, 0f, Float.POSITIVE_INFINITY, 10f)
+        }
+    }
+
+    @Test
+    fun rejectsInvertedBounds() {
+        assertThrows(IllegalArgumentException::class.java) {
+            TrackedObjectBox(1, 20f, 0f, 10f, 10f)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            TrackedObjectBox(1, 0f, 20f, 10f, 10f)
+        }
+    }
+
 }
