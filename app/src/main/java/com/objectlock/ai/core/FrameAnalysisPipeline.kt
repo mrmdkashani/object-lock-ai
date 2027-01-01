@@ -3,6 +3,7 @@ package com.objectlock.ai.core
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * A single-flight analysis gate for camera frames.
@@ -19,10 +20,11 @@ class FrameAnalysisPipeline<T : AutoCloseable>(
     private val enabled = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val busy = AtomicBoolean(false)
+    private val generation = AtomicLong(0L)
 
     fun setEnabled(isEnabled: Boolean) {
-        if (!closed.get()) {
-            enabled.set(isEnabled)
+        if (!closed.get() && enabled.getAndSet(isEnabled) != isEnabled) {
+            generation.incrementAndGet()
         }
     }
 
@@ -34,10 +36,11 @@ class FrameAnalysisPipeline<T : AutoCloseable>(
             return
         }
 
+        val submittedGeneration = generation.get()
         try {
             executor.execute {
                 try {
-                    if (isEnabled()) {
+                    if (isEnabled() && generation.get() == submittedGeneration) {
                         analyzer(frame)
                     }
                 } catch (error: Exception) {
@@ -59,8 +62,10 @@ class FrameAnalysisPipeline<T : AutoCloseable>(
     }
 
     override fun close() {
-        closed.set(true)
-        enabled.set(false)
+        if (closed.compareAndSet(false, true)) {
+            enabled.set(false)
+            generation.incrementAndGet()
+        }
     }
 
     private fun closeFrame(frame: T) {
