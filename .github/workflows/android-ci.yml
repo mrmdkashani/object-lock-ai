@@ -40,6 +40,23 @@ jobs:
       - name: Assemble debug APK
         run: gradle assembleDebug
 
+      - name: Verify APK contains only 64-bit ARM native libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$apk"
+          abis="$(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && NF >= 3 { print $2 }' | sort -u)"
+          if [[ -z "$abis" ]]; then
+            echo "No native libraries found in APK; ABI cannot be verified."
+            exit 1
+          fi
+          if [[ "$abis" != "arm64-v8a" ]]; then
+            echo "Unexpected native ABI set: $abis"
+            exit 1
+          fi
+          echo "Verified native ABI: $abis"
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
