@@ -24,8 +24,8 @@ class EngineSwitchboard(
 
     @Synchronized
     fun dispatch(frameToken: String) {
-        enabled.forEach { engine ->
-            handlers[engine]?.invoke(frameToken)
+        enabled.toList().forEach { engine ->
+            if (engine in enabled) handlers[engine]?.invoke(frameToken)
         }
     }
 }
