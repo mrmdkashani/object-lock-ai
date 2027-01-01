@@ -115,11 +115,13 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                 PackageManager.PERMISSION_GRANTED
         )
     }
+    val audioPermissionAsked = remember { mutableStateOf(audioGranted.value) }
     val audioLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+        audioPermissionAsked.value = true
         audioGranted.value = granted
-        if (!granted) captureMessage.value = "Microphone permission denied; video audio unavailable."
+        if (!granted) captureMessage.value = "Microphone denied; next recording will be silent."
     }
 
     DisposableEffect(lifecycleOwner, previewView) {
@@ -224,7 +226,7 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                     val activeRecording = recordingState.value
                     if (activeRecording != null) {
                         activeRecording.stop()
-                    } else if (!audioGranted.value) {
+                    } else if (!audioGranted.value && !audioPermissionAsked.value) {
                         audioLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     } else {
                         val videoCapture = videoCaptureState.value
@@ -237,10 +239,15 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                                 directory, "VID_${System.currentTimeMillis()}.mp4"
                             )
                             val options = FileOutputOptions.Builder(video).build()
-                            recordingState.value = videoCapture.output
-                                .prepareRecording(context, options)
-                                .withAudioEnabled()
-                                .start(ContextCompat.getMainExecutor(context)) { event ->
+                            val pending = videoCapture.output.prepareRecording(context, options)
+                            val prepared = if (audioGranted.value) {
+                                pending.withAudioEnabled()
+                            } else {
+                                pending
+                            }
+                            recordingState.value = prepared.start(
+                                ContextCompat.getMainExecutor(context)
+                            ) { event ->
                                     when (event) {
                                         is VideoRecordEvent.Start ->
                                             captureMessage.value = "Recording video with audio."
@@ -252,6 +259,7 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                                                 "Video saved locally."
                                             }
                                         }
+                                        else -> Unit
                                     }
                                 }
                         }
