@@ -26,6 +26,27 @@ class EngineSwitchboardTest {
     }
 
     @Test
+    fun handlerCanDisableAnotherEngineDuringDispatch() {
+        val received = mutableListOf<String>()
+        lateinit var board: EngineSwitchboard
+        board = EngineSwitchboard(
+            handlers = mapOf(
+                AnalysisEngine.OBJECT_TRACKING to {
+                    board.setEnabled(AnalysisEngine.HAND_TRACKING, false)
+                    received += "object"
+                },
+                AnalysisEngine.HAND_TRACKING to { received += "hand" }
+            )
+        )
+        board.setEnabled(AnalysisEngine.OBJECT_TRACKING, true)
+        board.setEnabled(AnalysisEngine.HAND_TRACKING, true)
+
+        board.dispatch("frame-2")
+
+        assertEquals(listOf("object"), received)
+    }
+
+    @Test
     fun togglingOneEngineDoesNotChangeAnother() {
         val board = EngineSwitchboard(emptyMap())
         board.setEnabled(AnalysisEngine.HAND_TRACKING, true)
