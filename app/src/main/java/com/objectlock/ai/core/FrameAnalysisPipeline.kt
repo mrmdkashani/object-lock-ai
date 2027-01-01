@@ -2,8 +2,6 @@ package com.objectlock.ai.core
 
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * A single-flight analysis gate for camera frames.
@@ -17,54 +15,80 @@ class FrameAnalysisPipeline<T : AutoCloseable>(
     private val analyzer: (T) -> Unit,
     private val onError: (Throwable) -> Unit = {}
 ) : AutoCloseable {
-    private val enabled = AtomicBoolean(false)
-    private val closed = AtomicBoolean(false)
-    private val busy = AtomicBoolean(false)
-    private val generation = AtomicLong(0L)
+    private val stateLock = Any()
+    private var enabled = false
+    private var closed = false
+    private var busy = false
+    private var generation = 0L
 
     fun setEnabled(isEnabled: Boolean) {
-        if (!closed.get() && enabled.getAndSet(isEnabled) != isEnabled) {
-            generation.incrementAndGet()
+        synchronized(stateLock) {
+            if (!closed && enabled != isEnabled) {
+                enabled = isEnabled
+                generation += 1L
+            }
         }
     }
 
-    fun isEnabled(): Boolean = enabled.get() && !closed.get()
+    fun isEnabled(): Boolean = synchronized(stateLock) {
+        enabled && !closed
+    }
 
     fun submit(frame: T) {
-        if (!isEnabled() || !busy.compareAndSet(false, true)) {
+        val submittedGeneration = synchronized(stateLock) {
+            if (!enabled || closed || busy) {
+                null
+            } else {
+                busy = true
+                generation
+            }
+        }
+
+        if (submittedGeneration == null) {
             closeFrame(frame)
             return
         }
 
-        val submittedGeneration = generation.get()
         try {
             executor.execute {
                 try {
-                    if (isEnabled() && generation.get() == submittedGeneration) {
+                    val shouldAnalyze = synchronized(stateLock) {
+                        enabled && !closed && generation == submittedGeneration
+                    }
+                    if (shouldAnalyze) {
                         analyzer(frame)
                     }
                 } catch (error: Exception) {
                     reportError(error)
                 } finally {
                     closeFrame(frame)
-                    busy.set(false)
+                    synchronized(stateLock) {
+                        busy = false
+                    }
                 }
             }
         } catch (error: RejectedExecutionException) {
-            busy.set(false)
+            synchronized(stateLock) {
+                busy = false
+            }
             closeFrame(frame)
             reportError(error)
         } catch (error: RuntimeException) {
-            busy.set(false)
+            synchronized(stateLock) {
+                busy = false
+            }
             closeFrame(frame)
             reportError(error)
         }
     }
 
     override fun close() {
-        if (closed.compareAndSet(false, true)) {
-            enabled.set(false)
-            generation.incrementAndGet()
+        synchronized(stateLock) {
+            if (!closed) {
+                closed = true
+                enabled = false
+                generation += 1L
+            }
         }
     }
 
