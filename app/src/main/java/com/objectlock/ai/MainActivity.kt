@@ -92,20 +92,26 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val previewView = remember { PreviewView(context) }
+    val cameraError = remember { mutableStateOf<String?>(null) }
+
     DisposableEffect(lifecycleOwner, previewView) {
         val future = ProcessCameraProvider.getInstance(context)
         var disposed = false
         var provider: ProcessCameraProvider? = null
         future.addListener({
             if (!disposed) {
-                provider = future.get()
-                val preview = Preview.Builder().build().also {
-                    it.setSurfaceProvider(previewView.surfaceProvider)
+                try {
+                    provider = future.get()
+                    val preview = Preview.Builder().build().also {
+                        it.setSurfaceProvider(previewView.surfaceProvider)
+                    }
+                    provider?.unbindAll()
+                    provider?.bindToLifecycle(
+                        lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview
+                    )
+                } catch (error: Exception) {
+                    cameraError.value = error.message ?: "Unable to start camera."
                 }
-                provider?.unbindAll()
-                provider?.bindToLifecycle(
-                    lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview
-                )
             }
         }, ContextCompat.getMainExecutor(context))
         onDispose {
@@ -113,8 +119,20 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
             provider?.unbindAll()
         }
     }
-    AndroidView(
-        factory = { previewView },
-        modifier = modifier.height(480.dp)
-    )
+
+    Box(modifier = modifier) {
+        AndroidView(
+            factory = { previewView },
+            modifier = Modifier.fillMaxSize()
+        )
+        cameraError.value?.let { message ->
+            Text(
+                text = message,
+                modifier = Modifier.align(Alignment.Center)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+                    .padding(12.dp),
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
 }
