@@ -50,7 +50,7 @@ class LocalMediaRepositoryTest {
 
     @Test
     fun refusesToDeleteFileOutsideManagedDirectory() {
-        val outside = File(root.parentFile, "outside-media.jpg").apply { writeText("keep") }
+        val outside = File(root.parentFile, "outside-${root.name}.jpg").apply { writeText("keep") }
         val item = MediaItem(outside, MediaKind.PHOTO, outside.lastModified(), outside.length())
 
         assertFalse(repository.delete(item))
