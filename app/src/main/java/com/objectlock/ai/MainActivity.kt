@@ -27,6 +27,7 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -328,7 +329,7 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
         Canvas(
             modifier = Modifier.fillMaxSize().pointerInput(detectedBoxes.value) {
-                androidx.compose.foundation.gestures.detectTapGestures { tap ->
+                detectTapGestures { tap ->
                     val hit = detectedBoxes.value.lastOrNull {
                         it.contains(tap.x, tap.y) && it.trackingId != null
                     }
