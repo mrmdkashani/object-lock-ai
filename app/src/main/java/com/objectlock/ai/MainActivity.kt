@@ -60,6 +60,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.objectlock.ai.gallery.CaptureStorage
 import com.objectlock.ai.gallery.LocalMediaRepository
 import com.objectlock.ai.gallery.MediaKind
 import com.objectlock.ai.core.LiveObjectAnalyzer
@@ -204,6 +205,7 @@ private fun MediaGallery(onBack: () -> Unit) {
 private fun CameraPreview(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val captureStorage = remember { CaptureStorage(File(context.filesDir, "captures")) }
     val previewView = remember { PreviewView(context) }
     val detectedBoxes = remember { mutableStateOf<List<TrackedObjectBox>>(emptyList()) }
     val selectedTrackingId = remember { mutableStateOf<Int?>(null) }
@@ -400,26 +402,34 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                     if (capture == null) {
                         captureMessage.value = "Camera is not ready."
                     } else {
-                        val directory = File(context.filesDir, "captures")
-                        if (!directory.exists()) directory.mkdirs()
-                        val photo = File(directory, "IMG_${System.currentTimeMillis()}.jpg")
-                        val options = ImageCapture.OutputFileOptions.Builder(photo).build()
-                        capture.takePicture(
-                            options,
-                            ContextCompat.getMainExecutor(context),
-                            object : ImageCapture.OnImageSavedCallback {
-                                override fun onImageSaved(
-                                    output: ImageCapture.OutputFileResults
-                                ) {
-                                    captureMessage.value = "Photo saved locally."
-                                }
+                        val photo = captureStorage.newPhotoFile()
+                        if (photo == null) {
+                            captureMessage.value = "Unable to access private capture storage."
+                        } else {
+                            val options = ImageCapture.OutputFileOptions.Builder(photo).build()
+                            try {
+                                capture.takePicture(
+                                    options,
+                                    ContextCompat.getMainExecutor(context),
+                                    object : ImageCapture.OnImageSavedCallback {
+                                        override fun onImageSaved(
+                                            output: ImageCapture.OutputFileResults
+                                        ) {
+                                            captureMessage.value = "Photo saved locally."
+                                        }
 
-                                override fun onError(exception: ImageCaptureException) {
-                                    captureMessage.value =
-                                        exception.message ?: "Photo capture failed."
-                                }
+                                        override fun onError(exception: ImageCaptureException) {
+                                            captureStorage.deleteIncomplete(photo)
+                                            captureMessage.value =
+                                                exception.message ?: "Photo capture failed."
+                                        }
+                                    }
+                                )
+                            } catch (error: Exception) {
+                                captureStorage.deleteIncomplete(photo)
+                                captureMessage.value = error.message ?: "Photo capture failed."
                             }
-                        )
+                        }
                     }
                 }
             ) {
@@ -437,39 +447,42 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                         if (videoCapture == null) {
                             captureMessage.value = "Camera is not ready."
                         } else {
-                            val directory = File(context.filesDir, "captures")
-                            if (!directory.exists()) directory.mkdirs()
-                            val video = File(
-                                directory, "VID_${System.currentTimeMillis()}.mp4"
-                            )
-                            val options = FileOutputOptions.Builder(video).build()
-                            try {
-                                val pending = videoCapture.output.prepareRecording(context, options)
-                                val prepared = if (audioGranted.value) {
-                                    pending.withAudioEnabled()
-                                } else {
-                                    pending
-                                }
-                                recordingState.value = prepared.start(
-                                    ContextCompat.getMainExecutor(context)
-                                ) { event ->
-                                    when (event) {
-                                        is VideoRecordEvent.Start ->
-                                            captureMessage.value = "Recording video."
-                                        is VideoRecordEvent.Finalize -> {
-                                            recordingState.value = null
-                                            captureMessage.value = if (event.hasError()) {
-                                                "Video recording failed: ${event.error}"
-                                            } else {
-                                                "Video saved locally."
-                                            }
-                                        }
-                                        else -> Unit
+                            val video = captureStorage.newVideoFile()
+                            if (video == null) {
+                                captureMessage.value = "Unable to access private capture storage."
+                            } else {
+                                val options = FileOutputOptions.Builder(video).build()
+                                try {
+                                    val pending = videoCapture.output.prepareRecording(context, options)
+                                    val prepared = if (audioGranted.value) {
+                                        pending.withAudioEnabled()
+                                    } else {
+                                        pending
                                     }
+                                    recordingState.value = prepared.start(
+                                        ContextCompat.getMainExecutor(context)
+                                    ) { event ->
+                                        when (event) {
+                                            is VideoRecordEvent.Start ->
+                                                captureMessage.value = "Recording video."
+                                            is VideoRecordEvent.Finalize -> {
+                                                recordingState.value = null
+                                                captureMessage.value = if (event.hasError()) {
+                                                    captureStorage.deleteIncomplete(video)
+                                                    "Video recording failed: ${event.error}"
+                                                } else {
+                                                    "Video saved locally."
+                                                }
+                                            }
+                                            else -> Unit
+                                        }
+                                    }
+                                } catch (error: Exception) {
+                                    recordingState.value = null
+                                    captureStorage.deleteIncomplete(video)
+                                    captureMessage.value =
+                                        error.message ?: "Unable to start recording."
                                 }
-                            } catch (error: Exception) {
-                                recordingState.value = null
-                                captureMessage.value = error.message ?: "Unable to start recording."
                             }
                         }
                     }
