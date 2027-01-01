@@ -3,6 +3,7 @@ package com.objectlock.ai.core
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.view.PreviewView
+import androidx.camera.view.TransformExperimental
 import androidx.camera.view.transform.CoordinateTransform
 import androidx.camera.view.transform.ImageProxyTransformFactory
 import com.google.mlkit.vision.common.InputImage
@@ -15,10 +16,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Runs ML Kit object detection on live CameraX frames and maps detections into
  * PreviewView coordinates so the UI can draw and hit-test tracking overlays.
+ * Stream mode intentionally tracks the prominent object only to protect frame rate.
  *
  * ImageProxy ownership stays here: each frame is closed exactly once after
  * asynchronous inference completes, including failure paths.
  */
+@OptIn(TransformExperimental::class)
 class LiveObjectAnalyzer(
     private val previewView: PreviewView,
     private val detector: ObjectDetector,
@@ -118,7 +121,6 @@ class LiveObjectAnalyzer(
         fun createStreamDetector(): ObjectDetector {
             val options = ObjectDetectorOptions.Builder()
                 .setDetectorMode(ObjectDetectorOptions.STREAM_MODE)
-                .enableMultipleObjects()
                 .build()
             return ObjectDetection.getClient(options)
         }
