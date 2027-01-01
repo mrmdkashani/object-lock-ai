@@ -48,7 +48,12 @@ class EngineSwitchboardTest {
 
     @Test
     fun togglingOneEngineDoesNotChangeAnother() {
-        val board = EngineSwitchboard(emptyMap())
+        val board = EngineSwitchboard(
+            mapOf(
+                AnalysisEngine.OBJECT_TRACKING to { _: String -> Unit },
+                AnalysisEngine.HAND_TRACKING to { _: String -> Unit }
+            )
+        )
         board.setEnabled(AnalysisEngine.HAND_TRACKING, true)
         board.setEnabled(AnalysisEngine.OBJECT_TRACKING, true)
         board.setEnabled(AnalysisEngine.HAND_TRACKING, false)
