@@ -30,7 +30,7 @@ class FrameAnalysisPipelineTest {
     fun enabledPipelineAnalyzesAndClosesFrame() {
         val executor = QueuedExecutor()
         val analyzed = mutableListOf<TestFrame>()
-        val pipeline = FrameAnalysisPipeline<TestFrame>(executor) { analyzed += it }
+        val pipeline = FrameAnalysisPipeline<TestFrame>(executor = executor, analyzer = { analyzed += it })
         val frame = TestFrame()
         pipeline.setEnabled(true)
 
@@ -67,7 +67,7 @@ class FrameAnalysisPipelineTest {
     fun disabledPipelineClosesFrameWithoutAnalyzing() {
         val executor = QueuedExecutor()
         var analyzed = false
-        val pipeline = FrameAnalysisPipeline<TestFrame>(executor) { analyzed = true }
+        val pipeline = FrameAnalysisPipeline<TestFrame>(executor = executor, analyzer = { analyzed = true })
         val frame = TestFrame()
 
         pipeline.submit(frame)
